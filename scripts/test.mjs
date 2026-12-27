@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import worker from '../worker/index.js';
+const sqlite=new DatabaseSync(':memory:');sqlite.exec(fs.readFileSync(new URL('../drizzle/0000_bookings.sql',import.meta.url),'utf8'));
+const DB={prepare(sql){return {bind(...args){return {all:async()=>({results:sqlite.prepare(sql).all(...args)}),run:async()=>({meta:sqlite.prepare(sql).run(...args)})}},all:async()=>({results:sqlite.prepare(sql).all()})}}};
+async function call(path,method='GET',body){const r=await worker.fetch(new Request('https://example.test'+path,{method,...(body?{headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})}),{DB});return [r.status, r.headers.get('content-type').includes('json')?await r.json():await r.text()]}
+const [status,html]=await call('/');assert.equal(status,200);new vm.Script(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
+const date=n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
+const body={car_id:'swift',location:'Indore',pickup:date(2),return_date:date(4),name:'Test User',email:'test@example.com',phone:'9876543210'};
+const [initial,initialData]=await call('/api/cars?pickup='+body.pickup+'&return='+body.return_date);assert.equal(initial,200);assert.equal(initialData.cars.length,6);
+const [created,booking]=await call('/api/bookings','POST',body);assert.equal(created,201);assert.equal(booking.amount,2998);
+assert.equal((await call('/api/bookings','POST',body))[0],409);
+assert.equal((await call('/api/admin'))[1].bookings[0].id,booking.id);
+assert.equal((await call('/api/admin/booking','PATCH',{id:booking.id,status:'Confirmed'}))[0],200);
+assert.equal((await call('/api/admin/booking','PATCH',{id:booking.id,status:'Cancelled'}))[0],200);
+assert.equal((await call('/api/admin/car','PATCH',{id:'swift',active:true,rate:1800}))[0],200);
+assert.equal((await call('/api/bookings','POST',body))[1].amount,3600);
+assert.equal((await call('/api/admin/car','PATCH',{id:'swift',active:false,rate:1800}))[0],200);
+assert.equal((await call('/api/cars'))[1].cars.find(c=>c.id==='swift').active,false);
+console.log('Passed: homepage, browser script syntax, fleet reads, booking persistence, double-booking prevention, booking status, and price/availability changes.');

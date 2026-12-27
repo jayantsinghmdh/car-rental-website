@@ -1,0 +1,9 @@
+{
+  "name":"drivego-car-rental-vercel",
+  "version":"1.1.0",
+  "private":true,
+  "type":"module",
+  "engines":{"node":"24.x"},
+  "scripts":{"build":"node scripts/build-web.mjs","start":"node server.mjs","test":"node scripts/test.mjs && node scripts/test-vercel.mjs","db:setup":"node scripts/setup-db.mjs"},
+  "dependencies":{"@libsql/client":"^0.15.0"}
+}

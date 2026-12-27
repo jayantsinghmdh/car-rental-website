@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import fs from 'node:fs';
+import {makeDatabase,makeHandler,authorized} from '../lib/adapter.mjs';
+const sqlite=new DatabaseSync(':memory:');sqlite.exec(fs.readFileSync(new URL('../drizzle/0000_bookings.sql',import.meta.url),'utf8'));
+const client={async execute({sql,args}) {const s=sqlite.prepare(sql);if(/^\s*SELECT/i.test(sql))return {rows:s.all(...args)};return {rowsAffected:s.run(...args).changes}}};
+const DB=makeDatabase(client), password='test-only-long-random-secret-1234';
+const handle=p=>makeHandler(p,()=>DB,()=>password);
+const date=n=>new Date(Date.now()+n*86400000).toISOString().slice(0,10);
+async function call(path,method='GET',body,secret){let req=new Request('https://drivego.test'+path,{method,headers:{...(body?{'content-type':'application/json'}:{}),...(secret?{authorization:'Bearer '+secret}:{})},...(body?{body:JSON.stringify(body)}:{})});let res=await handle(path.split('?')[0])(req);return [res.status,await res.json()]}
+assert.equal((await call('/api/admin'))[0],401);
+assert.equal((await call('/api/admin','GET',undefined,'wrong'))[0],401);
+assert.equal((await call('/api/admin/car','PATCH',{id:'swift',active:false,rate:2000}))[0],401);
+assert.equal((await call('/api/cars'))[1].cars.length,6);
+const payload={car_id:'swift',location:'Indore',pickup:date(2),return_date:date(4),name:'Test User',email:'test@example.com',phone:'9876543210'};
+const [created,booking]=await call('/api/bookings','POST',payload);assert.equal(created,201);assert.equal(booking.amount,2998);
+assert.equal((await call('/api/bookings','POST',payload))[0],409);
+assert.equal((await call('/api/admin','GET',undefined,password))[1].bookings[0].id,booking.id);
+assert.equal((await call('/api/admin/booking','PATCH',{id:booking.id,status:'Confirmed'},password))[0],200);
+assert.equal((await call('/api/admin/booking','PATCH',{id:booking.id,status:'Cancelled'},password))[0],200);
+assert.equal((await call('/api/admin/car','PATCH',{id:'swift',active:true,rate:1800},password))[0],200);
+assert.equal((await call('/api/bookings','POST',payload))[1].amount,3600);
+assert.equal(authorized(new Request('https://x',{headers:{authorization:'Bearer short'}}),'short'),false);
+console.log('Vercel adapter tests passed: unauthorized access blocked, reservations and admin operations work, price setting and collision prevention verified.');
